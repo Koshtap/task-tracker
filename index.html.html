@@ -1,0 +1,1855 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Task Tracker</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+<style>
+  :root {
+    --bg:#f0f4ff; --surface:#ffffff; --surface2:#f5f7ff; --border:#e2e8f0;
+    --accent:#6c63ff; --accent2:#ff6584; --pending:#f59e0b; --wip:#3b82f6;
+    --complete:#10b981; --text:#1e2240; --text2:#6b7280; --radius:14px;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;padding:24px;}
+  body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+    background:radial-gradient(ellipse at 10% 10%,rgba(108,99,255,0.07) 0%,transparent 50%),
+               radial-gradient(ellipse at 90% 90%,rgba(255,101,132,0.05) 0%,transparent 50%);}
+  .container{max-width:1350px;margin:0 auto;position:relative;z-index:1;}
+
+  /* LOADING OVERLAY */
+  .loading-overlay{position:fixed;inset:0;background:rgba(240,244,255,0.92);z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;}
+  .loading-overlay.hidden{display:none;}
+  .spinner{width:44px;height:44px;border:4px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin 0.8s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+  .loading-text{font-family:'Syne',sans-serif;font-size:1rem;font-weight:700;color:var(--accent);}
+
+  /* PIN MODAL */
+  .pin-modal{position:fixed;inset:0;background:rgba(15,17,23,0.45);z-index:998;display:flex;align-items:center;justify-content:center;}
+  .pin-modal.hidden{display:none;}
+  .pin-box{background:white;border-radius:20px;padding:36px 32px;width:340px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,0.15);}
+  .pin-icon{font-size:2.5rem;margin-bottom:12px;}
+  .pin-title{font-family:'Syne',sans-serif;font-size:1.2rem;font-weight:800;color:var(--text);margin-bottom:6px;}
+  .pin-subtitle{font-size:0.84rem;color:var(--text2);margin-bottom:20px;line-height:1.5;}
+  .pin-input{width:100%;text-align:center;font-family:'Syne',sans-serif;font-size:1.8rem;font-weight:800;letter-spacing:0.3em;background:var(--bg);border:2px solid var(--border);border-radius:12px;padding:12px;color:var(--text);outline:none;transition:border-color 0.2s;}
+  .pin-input:focus{border-color:var(--accent);}
+  .pin-btn{width:100%;margin-top:14px;padding:13px;background:linear-gradient(135deg,var(--accent),#8b85ff);border:none;border-radius:12px;color:white;font-family:'Syne',sans-serif;font-size:1rem;font-weight:700;cursor:pointer;transition:opacity 0.2s;}
+  .pin-btn:hover{opacity:0.9;}
+  .pin-skip{margin-top:12px;font-size:0.82rem;color:var(--text2);cursor:pointer;text-decoration:underline;display:block;}
+  .pin-skip:hover{color:var(--accent);}
+  .pin-error{color:#ef4444;font-size:0.82rem;margin-top:10px;min-height:18px;}
+  /* VIEWER BANNER */
+  .viewer-banner{background:linear-gradient(135deg,#fff7ed,#fef3c7);border:1px solid #f59e0b;border-radius:12px;padding:10px 18px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;gap:12px;}
+  .viewer-banner.hidden{display:none;}
+  .viewer-banner-text{font-size:0.85rem;color:#92400e;font-weight:500;}
+  .viewer-login-btn{background:#f59e0b;border:none;border-radius:8px;color:white;padding:6px 14px;font-size:0.8rem;font-family:'DM Sans',sans-serif;font-weight:600;cursor:pointer;white-space:nowrap;}
+  /* ADMIN BADGE */
+  .admin-badge{background:rgba(108,99,255,0.1);border:1px solid rgba(108,99,255,0.3);border-radius:50px;padding:5px 12px;font-size:0.78rem;color:var(--accent);font-weight:600;display:flex;align-items:center;gap:5px;}
+  .admin-badge.hidden{display:none;}
+  /* VIEWER MODE - disable modifications */
+  .viewer-mode .btn-add{opacity:0.35;cursor:not-allowed;pointer-events:none;}
+  .viewer-mode .btn-delete{display:none;}
+  .viewer-mode input[type=range].task-slider{pointer-events:none;opacity:0.5;}
+  .viewer-mode .add-root-row{opacity:0.35;pointer-events:none;}
+  .viewer-mode .ftree-action-btn{display:none !important;}
+  .viewer-mode .sync-btn{display:none;}
+
+  /* TOAST */
+  .toast{position:fixed;bottom:24px;right:24px;background:var(--text);color:white;padding:12px 20px;border-radius:10px;font-size:0.85rem;z-index:1000;opacity:0;transform:translateY(10px);transition:all 0.3s;pointer-events:none;}
+  .toast.show{opacity:1;transform:translateY(0);}
+  .toast.success{background:#10b981;}
+  .toast.error{background:#ef4444;}
+
+  /* HEADER */
+  .header{display:flex;align-items:center;justify-content:space-between;margin-bottom:24px;flex-wrap:wrap;gap:16px;}
+  .header-left h1{font-family:'Syne',sans-serif;font-size:1.9rem;font-weight:800;
+    background:linear-gradient(135deg,#1e2240 30%,var(--accent));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;}
+  .header-left p{color:var(--text2);font-size:0.85rem;margin-top:3px;}
+  .header-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+  .date-badge{background:var(--surface);border:1px solid var(--border);padding:7px 14px;border-radius:50px;font-size:0.82rem;color:var(--text2);}
+  .sync-btn{background:var(--accent);border:none;border-radius:50px;color:white;padding:7px 16px;font-size:0.82rem;font-family:'DM Sans',sans-serif;cursor:pointer;display:flex;align-items:center;gap:6px;transition:opacity 0.2s;}
+  .sync-btn:hover{opacity:0.85;}
+  .sync-icon{font-size:0.9rem;}
+
+  /* STATS */
+  .stats-row{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:20px;}
+  .stat-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:15px;position:relative;overflow:hidden;transition:transform 0.2s;box-shadow:0 1px 4px rgba(0,0,0,0.04);}
+  .stat-card:hover{transform:translateY(-2px);}
+  .stat-card::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;}
+  .stat-card.total::before   {background:linear-gradient(90deg,var(--accent),var(--accent2));}
+  .stat-card.avg::before     {background:linear-gradient(90deg,#a78bfa,#6c63ff);}
+  .stat-card.pending::before {background:var(--pending);}
+  .stat-card.wip::before     {background:var(--wip);}
+  .stat-card.complete::before{background:var(--complete);}
+  .stat-label{font-size:0.68rem;color:var(--text2);text-transform:uppercase;letter-spacing:0.08em;font-weight:500;margin-bottom:5px;}
+  .stat-number{font-family:'Syne',sans-serif;font-size:1.8rem;font-weight:800;line-height:1;}
+  .stat-card.total .stat-number   {color:var(--text);}
+  .stat-card.avg .stat-number     {color:#7c6fff;}
+  .stat-card.pending .stat-number {color:var(--pending);}
+  .stat-card.wip .stat-number     {color:var(--wip);}
+  .stat-card.complete .stat-number{color:var(--complete);}
+  .stat-pct{font-size:0.72rem;color:var(--text2);margin-top:3px;}
+  .overall-bar{margin-top:7px;height:5px;background:var(--bg);border-radius:3px;overflow:hidden;}
+  .overall-bar-fill{height:100%;background:linear-gradient(90deg,#a78bfa,#6c63ff);border-radius:3px;transition:width 0.6s ease;}
+
+  /* LAYOUT */
+  .main-grid{display:grid;grid-template-columns:240px 1fr 310px;gap:18px;align-items:start;}
+
+  /* FOLDER SIDEBAR */
+  .folder-sidebar{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px;position:sticky;top:20px;box-shadow:0 1px 4px rgba(0,0,0,0.04);max-height:85vh;overflow-y:auto;}
+  .folder-sidebar::-webkit-scrollbar{width:3px;}
+  .folder-sidebar::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+  .sidebar-title{font-family:'Syne',sans-serif;font-size:0.82rem;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:12px;}
+
+  /* Folder tree */
+  .folder-tree{margin-bottom:14px;}
+  .ftree-item{user-select:none;}
+
+  .ftree-row{display:flex;align-items:center;gap:4px;padding:7px 8px;border-radius:9px;cursor:pointer;transition:all 0.15s;position:relative;}
+  .ftree-row:hover{background:var(--bg);}
+  .ftree-row.active{background:rgba(108,99,255,0.1);color:var(--accent);}
+  .ftree-row.active .ftree-name{color:var(--accent);font-weight:600;}
+
+  .ftree-toggle{width:16px;height:16px;display:flex;align-items:center;justify-content:center;font-size:0.6rem;color:var(--text2);flex-shrink:0;transition:transform 0.2s;border-radius:3px;}
+  .ftree-toggle:hover{background:var(--border);}
+  .ftree-toggle.open{transform:rotate(90deg);}
+  .ftree-toggle.leaf{opacity:0;pointer-events:none;}
+
+  .ftree-icon{font-size:0.82rem;flex-shrink:0;}
+  .ftree-name{font-size:0.84rem;flex:1;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ftree-count{font-size:0.68rem;background:var(--bg);color:var(--text2);padding:1px 6px;border-radius:50px;font-weight:600;flex-shrink:0;}
+  .ftree-actions{display:none;gap:3px;flex-shrink:0;}
+  .ftree-row:hover .ftree-actions{display:flex;}
+  .ftree-action-btn{background:none;border:none;cursor:pointer;font-size:0.72rem;padding:2px 4px;border-radius:4px;color:var(--text2);transition:all 0.15s;}
+  .ftree-action-btn:hover{background:var(--border);}
+  .ftree-action-btn.del:hover{background:#fee2e2;color:#ef4444;}
+
+  .ftree-children{padding-left:14px;border-left:1px dashed var(--border);margin-left:14px;}
+  .ftree-children.collapsed{display:none;}
+
+  /* Add folder inline */
+  .add-subfolder-form{display:none;padding:5px 8px;}
+  .add-subfolder-form.show{display:flex;gap:5px;}
+  .add-subfolder-form input{flex:1;background:var(--bg);border:1px solid var(--border);border-radius:7px;padding:5px 8px;color:var(--text);font-size:0.8rem;outline:none;}
+  .add-subfolder-form input:focus{border-color:var(--accent);}
+  .add-subfolder-form button{background:var(--accent);border:none;border-radius:7px;color:white;padding:5px 9px;cursor:pointer;font-size:0.8rem;}
+
+  /* Add root folder */
+  .add-root-folder{margin-top:4px;}
+  .add-root-row{display:flex;gap:6px;}
+  .add-root-row input{flex:1;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:7px 10px;color:var(--text);font-family:'DM Sans',sans-serif;font-size:0.8rem;outline:none;}
+  .add-root-row input:focus{border-color:var(--accent);}
+  .btn-add-root{background:var(--accent);border:none;border-radius:8px;color:white;padding:7px 10px;cursor:pointer;font-size:0.88rem;transition:opacity 0.2s;}
+  .btn-add-root:hover{opacity:0.85;}
+
+  /* MIDDLE */
+  .panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px;margin-bottom:18px;box-shadow:0 1px 4px rgba(0,0,0,0.04);}
+  .panel-title{font-family:'Syne',sans-serif;font-size:0.96rem;font-weight:700;margin-bottom:14px;display:flex;align-items:center;gap:8px;}
+  .panel-title .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);}
+
+  .search-wrap{position:relative;margin-bottom:12px;}
+  .search-wrap input{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:9px 14px 9px 36px;color:var(--text);font-family:'DM Sans',sans-serif;font-size:0.88rem;outline:none;transition:border-color 0.2s,box-shadow 0.2s;}
+  .search-wrap input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(108,99,255,0.12);}
+  .search-icon{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--text2);font-size:0.95rem;pointer-events:none;}
+
+  .filters{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;}
+  .filter-btn{padding:5px 12px;border-radius:50px;border:1px solid var(--border);background:transparent;color:var(--text2);font-size:0.78rem;font-family:'DM Sans',sans-serif;cursor:pointer;transition:all 0.2s;font-weight:500;}
+  .filter-btn:hover{border-color:var(--accent);color:var(--text);}
+  .filter-btn.active{background:var(--accent);border-color:var(--accent);color:white;}
+  .filter-btn.f-pending.active {background:var(--pending); border-color:var(--pending);}
+  .filter-btn.f-wip.active     {background:var(--wip);     border-color:var(--wip);}
+  .filter-btn.f-complete.active{background:var(--complete);border-color:var(--complete);}
+
+  .form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;}
+  .form-group{display:flex;flex-direction:column;gap:5px;}
+  .form-group.full{grid-column:1/-1;}
+  label{font-size:0.7rem;color:var(--text2);text-transform:uppercase;letter-spacing:0.06em;font-weight:500;}
+  input[type=text],select,textarea{background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:9px 12px;color:var(--text);font-family:'DM Sans',sans-serif;font-size:0.87rem;transition:border-color 0.2s,box-shadow 0.2s;outline:none;width:100%;}
+  input[type=text]:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(108,99,255,0.12);}
+  select option{background:white;}
+  textarea{resize:vertical;min-height:56px;}
+
+  /* Folder path selector */
+  .path-selector{display:flex;flex-direction:column;gap:6px;}
+  .path-row{display:flex;align-items:center;gap:6px;}
+  .path-arrow{color:var(--text2);font-size:0.8rem;flex-shrink:0;}
+  .path-select{flex:1;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:7px 10px;color:var(--text);font-family:'DM Sans',sans-serif;font-size:0.82rem;outline:none;}
+  .path-select:focus{border-color:var(--accent);}
+  .path-select:disabled{opacity:0.4;cursor:not-allowed;}
+
+  .slider-label-row{display:flex;justify-content:space-between;align-items:center;}
+  .slider-val{font-family:'Syne',sans-serif;font-size:0.88rem;font-weight:700;color:var(--accent);}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:3px;outline:none;padding:0;border:none;box-shadow:none;cursor:pointer;background:#e2e8f0;}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--accent);cursor:pointer;border:2px solid white;box-shadow:0 0 4px rgba(108,99,255,0.4);transition:transform 0.15s;}
+  input[type=range]::-webkit-slider-thumb:hover{transform:scale(1.2);}
+
+  .btn-add{width:100%;padding:10px;background:linear-gradient(135deg,var(--accent),#8b85ff);border:none;border-radius:9px;color:white;font-family:'Syne',sans-serif;font-size:0.9rem;font-weight:700;cursor:pointer;margin-top:5px;transition:opacity 0.2s,transform 0.15s;}
+  .btn-add:hover{opacity:0.9;transform:translateY(-1px);}
+
+  /* TASK LIST */
+  .tasks-scroll{max-height:560px;overflow-y:auto;padding-right:3px;}
+  .tasks-scroll::-webkit-scrollbar{width:3px;}
+  .tasks-scroll::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+
+  .task-group{margin-bottom:12px;border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;}
+  .group-header{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#f0f4ff;cursor:pointer;user-select:none;transition:background 0.15s;}
+  .group-header:hover{background:#e8eeff;}
+  .group-left{display:flex;align-items:center;gap:8px;}
+  .group-name{font-family:'Syne',sans-serif;font-size:0.88rem;font-weight:700;color:var(--text);}
+  .group-path{font-size:0.72rem;color:var(--text2);}
+  .group-count{font-size:0.72rem;color:var(--text2);background:white;border:1px solid var(--border);padding:1px 7px;border-radius:50px;}
+  .collapse-arrow{font-size:0.7rem;color:var(--text2);transition:transform 0.2s;}
+  .collapse-arrow.open{transform:rotate(180deg);}
+  .group-body{border-top:1px solid var(--border);}
+  .group-body.collapsed{display:none;}
+
+  .task-card{padding:13px 15px;border-bottom:1px solid var(--border);border-left:3px solid transparent;transition:background 0.15s;}
+  .task-card:last-child{border-bottom:none;}
+  .task-card:hover{background:#f8faff;}
+  .task-card.Pending {border-left-color:var(--pending);}
+  .task-card.WIP     {border-left-color:var(--wip);}
+  .task-card.Complete{border-left-color:var(--complete);opacity:0.82;}
+
+  .task-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:7px;}
+  .task-name{font-weight:500;font-size:0.9rem;flex:1;line-height:1.4;}
+  .task-card.Complete .task-name{text-decoration:line-through;color:var(--text2);}
+  .task-badges{display:flex;align-items:center;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;}
+
+  .badge{padding:2px 8px;border-radius:50px;font-size:0.67rem;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;}
+  .badge.Daily  {background:rgba(108,99,255,0.12);color:#6c63ff;}
+  .badge.Weekly {background:rgba(255,101,132,0.12);color:#ff6584;}
+  .badge.Monthly{background:rgba(16,185,129,0.12); color:#10b981;}
+
+  .status-pill{padding:2px 8px;border-radius:50px;font-size:0.67rem;font-weight:700;text-transform:uppercase;}
+  .status-pill.Pending {background:rgba(245,158,11,0.12); color:var(--pending);}
+  .status-pill.WIP     {background:rgba(59,130,246,0.12);  color:var(--wip);}
+  .status-pill.Complete{background:rgba(16,185,129,0.12);  color:var(--complete);}
+
+  .task-progress-area{margin-bottom:7px;}
+  .progress-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;}
+  .progress-label{font-size:0.7rem;color:var(--text2);}
+  .progress-pct{font-family:'Syne',sans-serif;font-size:0.82rem;font-weight:700;}
+  .progress-track{width:100%;height:7px;background:#e2e8f0;border-radius:4px;overflow:hidden;margin-bottom:4px;}
+  .progress-fill{height:100%;border-radius:4px;transition:width 0.3s ease;}
+  input[type=range].task-slider{height:4px;}
+  input[type=range].task-slider::-webkit-slider-thumb{width:13px;height:13px;}
+
+  .task-comment{font-size:0.78rem;color:var(--text2);background:#f8faff;padding:6px 10px;border-radius:7px;margin-bottom:7px;line-height:1.5;border-left:2px solid var(--border);}
+  .task-bottom{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;}
+  .task-date{font-size:0.7rem;color:var(--text2);}
+  .task-folder-path{font-size:0.68rem;color:var(--accent);background:rgba(108,99,255,0.08);padding:2px 8px;border-radius:50px;}
+  .btn-delete{background:none;border:none;color:var(--text2);cursor:pointer;font-size:0.75rem;padding:3px 7px;border-radius:6px;transition:all 0.2s;}
+  .btn-delete:hover{background:#fee2e2;color:#ef4444;}
+
+  .empty-state{text-align:center;padding:40px 20px;color:var(--text2);}
+  .empty-state .icon{font-size:2.5rem;margin-bottom:10px;}
+  .empty-state p{font-size:0.88rem;}
+
+  /* RIGHT SIDEBAR */
+  .right-sidebar{display:flex;flex-direction:column;gap:16px;}
+  .chart-wrap{position:relative;height:185px;display:flex;align-items:center;justify-content:center;}
+  .chart-center{position:absolute;text-align:center;pointer-events:none;}
+  .chart-center .big{font-family:'Syne',sans-serif;font-size:1.5rem;font-weight:800;color:var(--text);}
+  .chart-center .small{font-size:0.62rem;color:var(--text2);text-transform:uppercase;letter-spacing:0.06em;}
+  .legend{display:flex;flex-direction:column;gap:8px;margin-top:10px;}
+  .legend-item{display:flex;align-items:center;}
+  .legend-dot{width:8px;height:8px;border-radius:2px;flex-shrink:0;margin-right:7px;}
+  .legend-label{font-size:0.78rem;color:var(--text2);flex:1;}
+  .legend-bar-wrap{width:60px;height:4px;background:var(--bg);border-radius:2px;overflow:hidden;margin:0 8px;}
+  .legend-bar{height:100%;border-radius:2px;transition:width 0.5s ease;}
+  .legend-pct{font-size:0.75rem;font-weight:600;min-width:30px;text-align:right;}
+
+  @media(max-width:960px){
+    .main-grid{grid-template-columns:1fr;}
+    .stats-row{grid-template-columns:repeat(2,1fr);}
+    .form-row{grid-template-columns:1fr;}
+    .folder-sidebar{position:static;max-height:none;}
+  }
+
+  /* CLICKABLE STAT TILES */
+  .stat-card{cursor:pointer;}
+  .stat-card:hover{transform:translateY(-3px);box-shadow:0 6px 16px rgba(0,0,0,0.1);}
+  .stat-card.tile-active{box-shadow:0 0 0 3px var(--accent);transform:translateY(-2px);}
+  .stat-card.pending.tile-active{box-shadow:0 0 0 3px var(--pending);}
+  .stat-card.wip.tile-active{box-shadow:0 0 0 3px var(--wip);}
+  .stat-card.complete.tile-active{box-shadow:0 0 0 3px var(--complete);}
+
+  /* EDIT MODE MODAL */
+  .edit-modal{position:fixed;inset:0;background:rgba(15,17,23,0.45);z-index:990;display:flex;align-items:center;justify-content:center;}
+  .edit-modal.hidden{display:none;}
+  .edit-box{background:white;border-radius:18px;padding:28px;width:520px;max-width:95vw;max-height:88vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,0.15);}
+  .edit-box::-webkit-scrollbar{width:4px;}
+  .edit-box::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+  .edit-title{font-family:'Syne',sans-serif;font-size:1.1rem;font-weight:800;color:var(--text);margin-bottom:18px;display:flex;align-items:center;gap:8px;}
+  .edit-form-group{display:flex;flex-direction:column;gap:5px;margin-bottom:13px;}
+  .edit-label{font-size:0.72rem;color:var(--text2);text-transform:uppercase;letter-spacing:0.06em;font-weight:500;}
+  .edit-input{background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:9px 12px;color:var(--text);font-family:'DM Sans',sans-serif;font-size:0.88rem;outline:none;width:100%;transition:border-color 0.2s;}
+  .edit-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(108,99,255,0.12);}
+  .edit-textarea{resize:vertical;min-height:80px;}
+  .edit-slider-row{display:flex;justify-content:space-between;align-items:center;}
+  .edit-slider-val{font-family:'Syne',sans-serif;font-size:0.9rem;font-weight:700;color:var(--accent);}
+  .edit-btn-row{display:flex;gap:10px;margin-top:18px;}
+  .edit-save-btn{flex:1;padding:11px;background:linear-gradient(135deg,var(--accent),#8b85ff);border:none;border-radius:10px;color:white;font-family:'Syne',sans-serif;font-size:0.9rem;font-weight:700;cursor:pointer;transition:opacity 0.2s;}
+  .edit-save-btn:hover{opacity:0.9;}
+  .edit-cancel-btn{padding:11px 20px;background:var(--bg);border:1px solid var(--border);border-radius:10px;color:var(--text2);font-family:'DM Sans',sans-serif;font-size:0.88rem;cursor:pointer;transition:all 0.2s;}
+  .edit-cancel-btn:hover{border-color:var(--accent2);color:var(--accent2);}
+
+  /* TASK NAME CLICKABLE */
+  .task-name-click{cursor:pointer;transition:color 0.15s;}
+  .task-name-click:hover{color:var(--accent);text-decoration:underline;}
+
+  /* REOPEN BUTTON */
+  .btn-reopen{background:none;border:1px solid var(--complete);color:var(--complete);cursor:pointer;font-size:0.78rem;padding:3px 10px;border-radius:6px;transition:all 0.2s;font-family:'DM Sans',sans-serif;font-weight:600;}
+  .btn-reopen:hover{background:var(--complete);color:white;}
+
+  /* DISABLED SLIDER for complete tasks */
+  .task-card.Complete input[type=range].task-slider{pointer-events:none;opacity:0.35;cursor:not-allowed;}
+  .task-card.Complete .progress-fill{opacity:0.7;}
+
+
+  /* PASSWORD VAULT */
+  .vault-section{margin-top:0;}
+  .vault-locked{text-align:center;padding:40px 20px;color:var(--text2);}
+  .vault-locked .lock-icon{font-size:3rem;margin-bottom:12px;}
+  .vault-locked p{font-size:0.88rem;line-height:1.6;}
+
+  .vault-search-row{display:flex;gap:10px;margin-bottom:16px;align-items:center;}
+  .vault-search-wrap{position:relative;flex:1;}
+  .vault-search-wrap input{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:9px 14px 9px 36px;color:var(--text);font-family:'DM Sans',sans-serif;font-size:0.88rem;outline:none;transition:border-color 0.2s;}
+  .vault-search-wrap input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(108,99,255,0.12);}
+  .vault-search-icon{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--text2);font-size:0.95rem;pointer-events:none;}
+  .btn-add-pwd{background:linear-gradient(135deg,var(--accent),#8b85ff);border:none;border-radius:10px;color:white;padding:9px 16px;font-size:0.82rem;font-family:'Syne',sans-serif;font-weight:700;cursor:pointer;white-space:nowrap;transition:opacity 0.2s;}
+  .btn-add-pwd:hover{opacity:0.9;}
+
+  .pwd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;}
+
+  .pwd-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px;transition:transform 0.2s,box-shadow 0.2s;position:relative;}
+  .pwd-card:hover{transform:translateY(-2px);box-shadow:0 4px 16px rgba(0,0,0,0.08);}
+  .pwd-card-header{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:12px;}
+  .pwd-system-name{font-family:'Syne',sans-serif;font-size:0.95rem;font-weight:700;color:var(--text);}
+  .pwd-env-badge{padding:3px 10px;border-radius:50px;font-size:0.68rem;font-weight:700;text-transform:uppercase;flex-shrink:0;}
+  .pwd-env-badge.SAP{background:rgba(239,68,68,0.12);color:#ef4444;}
+  .pwd-env-badge.Website{background:rgba(59,130,246,0.12);color:var(--wip);}
+  .pwd-env-badge.Email{background:rgba(245,158,11,0.12);color:var(--pending);}
+  .pwd-env-badge.Windows{background:rgba(16,185,129,0.12);color:var(--complete);}
+  .pwd-env-badge.VPN{background:rgba(168,85,247,0.12);color:#a855f7;}
+  .pwd-env-badge.Other{background:rgba(108,99,255,0.12);color:var(--accent);}
+
+  .pwd-field{display:flex;align-items:center;gap:6px;margin-bottom:7px;}
+  .pwd-field-label{font-size:0.7rem;color:var(--text2);text-transform:uppercase;letter-spacing:0.05em;font-weight:500;min-width:70px;flex-shrink:0;}
+  .pwd-field-value{font-size:0.85rem;color:var(--text);flex:1;word-break:break-all;}
+  .pwd-field-value.masked{letter-spacing:0.15em;color:var(--text2);}
+  .pwd-field-value a{color:var(--accent);text-decoration:none;font-size:0.82rem;}
+  .pwd-field-value a:hover{text-decoration:underline;}
+
+  .pwd-actions{display:flex;gap:6px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border);}
+  .pwd-action-btn{flex:1;padding:6px 8px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text2);font-size:0.75rem;font-family:'DM Sans',sans-serif;cursor:pointer;transition:all 0.2s;text-align:center;}
+  .pwd-action-btn:hover{border-color:var(--accent);color:var(--accent);background:rgba(108,99,255,0.05);}
+  .pwd-action-btn.danger:hover{border-color:#ef4444;color:#ef4444;background:rgba(239,68,68,0.05);}
+  .pwd-action-btn.copy-ok{border-color:var(--complete);color:var(--complete);}
+
+  /* Add/Edit Password Modal */
+  .pwd-modal{position:fixed;inset:0;background:rgba(15,17,23,0.45);z-index:991;display:flex;align-items:center;justify-content:center;}
+  .pwd-modal.hidden{display:none;}
+  .pwd-modal-box{background:white;border-radius:18px;padding:28px;width:480px;max-width:95vw;max-height:88vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,0.15);}
+  .pwd-modal-title{font-family:'Syne',sans-serif;font-size:1.1rem;font-weight:800;color:var(--text);margin-bottom:18px;}
+  .pwd-modal-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+  .pwd-modal-group{display:flex;flex-direction:column;gap:5px;}
+  .pwd-modal-group.full{grid-column:1/-1;}
+  .pwd-modal-label{font-size:0.7rem;color:var(--text2);text-transform:uppercase;letter-spacing:0.06em;font-weight:500;}
+  .pwd-modal-input{background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:9px 12px;color:var(--text);font-family:'DM Sans',sans-serif;font-size:0.88rem;outline:none;width:100%;transition:border-color 0.2s;}
+  .pwd-modal-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(108,99,255,0.12);}
+  .pwd-input-wrap{position:relative;}
+  .pwd-input-wrap input{padding-right:36px;}
+  .pwd-toggle-eye{position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:0.9rem;color:var(--text2);}
+  .pwd-modal-btns{display:flex;gap:10px;margin-top:18px;}
+  .pwd-save-btn{flex:1;padding:11px;background:linear-gradient(135deg,var(--accent),#8b85ff);border:none;border-radius:10px;color:white;font-family:'Syne',sans-serif;font-size:0.9rem;font-weight:700;cursor:pointer;}
+  .pwd-cancel-btn{padding:11px 20px;background:var(--bg);border:1px solid var(--border);border-radius:10px;color:var(--text2);font-family:'DM Sans',sans-serif;font-size:0.88rem;cursor:pointer;}
+  .pwd-cancel-btn:hover{border-color:var(--accent2);color:var(--accent2);}
+  .pwd-empty{text-align:center;padding:40px;color:var(--text2);}
+  .pwd-empty .icon{font-size:2.5rem;margin-bottom:10px;}
+
+</style>
+</head>
+<body>
+
+<!-- Loading -->
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="spinner"></div>
+  <div class="loading-text">Connecting to your data...</div>
+</div>
+
+<!-- PIN Modal -->
+<div class="pin-modal" id="pinModal">
+  <div class="pin-box">
+    <div class="pin-icon">🔐</div>
+    <div class="pin-title">Admin Login</div>
+    <div class="pin-subtitle">Enter your PIN to get full access.<br>Or skip to view tasks only.</div>
+    <input class="pin-input" type="password" id="pinInput" maxlength="10" placeholder="••••"
+      onkeypress="if(event.key==='Enter') submitPin()" />
+    <div class="pin-error" id="pinError"></div>
+    <button class="pin-btn" onclick="submitPin()">🔓 Login as Admin</button>
+    <span class="pin-skip" onclick="enterViewerMode()">Continue as Viewer (View Only)</span>
+  </div>
+</div>
+
+
+<!-- Edit Task Modal -->
+<div class="edit-modal hidden" id="editModal">
+  <div class="edit-box">
+    <div class="edit-title">✏️ Edit Task</div>
+
+    <div class="edit-form-group">
+      <label class="edit-label">Task Name</label>
+      <input type="text" class="edit-input" id="editTaskName" placeholder="Task name..." />
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+      <div class="edit-form-group">
+        <label class="edit-label">Type</label>
+        <select class="edit-input" id="editTaskType">
+          <option value="Daily">Daily</option>
+          <option value="Weekly">Weekly</option>
+          <option value="Monthly">Monthly</option>
+        </select>
+      </div>
+      <div class="edit-form-group">
+        <div class="edit-slider-row">
+          <label class="edit-label">Progress</label>
+          <span class="edit-slider-val" id="editPctLabel">0%</span>
+        </div>
+        <input type="range" id="editProgress" min="0" max="100" value="0"
+          oninput="updateEditSlider(this.value)" style="margin-top:6px;" />
+      </div>
+    </div>
+
+    <div class="edit-form-group">
+      <label class="edit-label">Folder Path</label>
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <select class="edit-input" id="editPathL1" onchange="onEditPathChange(1)">
+          <option value="">— No Folder —</option>
+        </select>
+        <div id="editPathRow2" style="display:none;padding-left:14px;">
+          <select class="edit-input" id="editPathL2" onchange="onEditPathChange(2)">
+            <option value="">— Select Sub-folder —</option>
+          </select>
+        </div>
+        <div id="editPathRow3" style="display:none;padding-left:28px;">
+          <select class="edit-input" id="editPathL3">
+            <option value="">— Select Sub-sub-folder —</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="edit-form-group">
+      <label class="edit-label">Comment / Notes</label>
+      <textarea class="edit-input edit-textarea" id="editComment" placeholder="Add notes or comments..."></textarea>
+    </div>
+
+    <div class="edit-btn-row">
+      <button class="edit-save-btn" onclick="saveEditTask()">💾 Save Changes</button>
+      <button class="edit-cancel-btn" onclick="closeEditModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<div class="container">
+  <!-- Header -->
+  <div class="header">
+    <div class="header-left">
+      <h1>⚡ Task Tracker</h1>
+      <p>Your tasks synced across all devices via Google Sheets</p>
+    </div>
+    <div class="header-right">
+      <div class="date-badge" id="dateBadge"></div>
+      <div class="admin-badge hidden" id="adminBadge">✅ Admin Mode</div>
+      <button class="sync-btn" onclick="syncNow()"><span class="sync-icon">🔄</span> Sync Now</button>
+      <button style="background:transparent;border:1px solid var(--border);border-radius:50px;color:var(--text2);padding:7px 14px;font-size:0.78rem;cursor:pointer;font-family:'DM Sans',sans-serif;" onclick="logout()" id="logoutBtn" class="hidden">🚪 Logout</button>
+    </div>
+  </div>
+
+  <!-- Viewer Banner -->
+  <div class="viewer-banner hidden" id="viewerBanner">
+    <span class="viewer-banner-text">👁 You are in <strong>View Only</strong> mode — you cannot add, edit or delete tasks.</span>
+    <button class="viewer-login-btn" onclick="showPinModal()">🔐 Login as Admin</button>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats-row">
+    <div class="stat-card total" onclick="tileFilter('All')" title="Show all tasks">
+      <div class="stat-label">Total Tasks</div>
+      <div class="stat-number" id="statTotal">0</div>
+      <div class="stat-pct">All tasks</div>
+    </div>
+    <div class="stat-card avg" onclick="tileFilter('All')" title="Show all tasks">
+      <div class="stat-label">Avg Progress</div>
+      <div class="stat-number" id="statAvg">0%</div>
+      <div class="overall-bar"><div class="overall-bar-fill" id="avgBar" style="width:0%"></div></div>
+    </div>
+    <div class="stat-card pending" onclick="tileFilter('Pending')" title="Show pending tasks">
+      <div class="stat-label">Pending</div>
+      <div class="stat-number" id="statPending">0</div>
+      <div class="stat-pct" id="pctPending">0%</div>
+    </div>
+    <div class="stat-card wip" onclick="tileFilter('WIP')" title="Show in progress tasks">
+      <div class="stat-label">In Progress</div>
+      <div class="stat-number" id="statWip">0</div>
+      <div class="stat-pct" id="pctWip">0%</div>
+    </div>
+    <div class="stat-card complete" onclick="tileFilter('Complete')" title="Show completed tasks">
+      <div class="stat-label">Complete</div>
+      <div class="stat-number" id="statComplete">0</div>
+      <div class="stat-pct" id="pctComplete">0%</div>
+    </div>
+  </div>
+
+  <!-- NAV TABS -->
+  <div style="display:flex;gap:8px;margin-bottom:16px;">
+    <button id="tabTasks" onclick="switchTab('tasks')"
+      style="padding:9px 20px;border-radius:50px;border:2px solid var(--accent);background:var(--accent);color:white;font-family:'Syne',sans-serif;font-weight:700;font-size:0.88rem;cursor:pointer;transition:all 0.2s;">
+      📋 Task Tracker
+    </button>
+    <button id="tabVault" onclick="switchTab('vault')"
+      style="padding:9px 20px;border-radius:50px;border:2px solid var(--border);background:transparent;color:var(--text2);font-family:'Syne',sans-serif;font-weight:700;font-size:0.88rem;cursor:pointer;transition:all 0.2s;">
+      🔐 Password Vault
+    </button>
+  </div>
+
+  <!-- PROMINENT SEARCH BAR -->
+  <div style="margin-bottom:18px;position:relative;">
+    <span style="position:absolute;left:16px;top:50%;transform:translateY(-50%);font-size:1.1rem;pointer-events:none;">🔍</span>
+    <input type="text" id="searchInput"
+      placeholder="Search any task by name, comment or folder path..."
+      oninput="onSearchInput()"
+      style="width:100%;background:white;border:2px solid var(--border);border-radius:14px;
+             padding:14px 20px 14px 46px;color:var(--text);font-family:'DM Sans',sans-serif;
+             font-size:0.95rem;outline:none;transition:border-color 0.2s,box-shadow 0.2s;
+             box-shadow:0 2px 8px rgba(0,0,0,0.06);"
+      onfocus="this.style.borderColor='var(--accent)';this.style.boxShadow='0 0 0 3px rgba(108,99,255,0.15)'"
+      onblur="this.style.borderColor='var(--border)';this.style.boxShadow='0 2px 8px rgba(0,0,0,0.06)'"
+    />
+    <span id="searchClear" onclick="clearSearch()"
+      style="position:absolute;right:16px;top:50%;transform:translateY(-50%);
+             cursor:pointer;color:var(--text2);font-size:1rem;display:none;">✕</span>
+  </div>
+
+  <!-- Main 3-col grid -->
+  <div class="main-grid">
+
+    <!-- LEFT: Folder Tree -->
+    <div class="folder-sidebar">
+      <div class="sidebar-title">📁 Folders</div>
+      <div class="folder-tree" id="folderTree"></div>
+      <div class="add-root-folder">
+        <div style="font-size:0.7rem;color:var(--text2);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.06em;font-weight:500;">Add Root Folder</div>
+        <div class="add-root-row">
+          <input type="text" id="rootFolderInput" placeholder="e.g. GRC, Finance..." maxlength="30"
+            onkeypress="if(event.key==='Enter') addRootFolder()" />
+          <button class="btn-add-root" onclick="addRootFolder()">＋</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MIDDLE: Form + Tasks -->
+    <div class="middle-col">
+      <!-- Add Task -->
+      <div class="panel">
+        <div class="panel-title"><span class="dot"></span> Add New Task</div>
+        <div class="form-row">
+          <div class="form-group full">
+            <label>Task Name</label>
+            <input type="text" id="taskName" placeholder="e.g. Review GRC Access Control Configuration..." />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Type</label>
+            <select id="taskType">
+              <option value="Daily">Daily</option>
+              <option value="Weekly">Weekly</option>
+              <option value="Monthly">Monthly</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <div class="slider-label-row">
+              <label>Initial Progress</label>
+              <span class="slider-val" id="formPctLabel">0%</span>
+            </div>
+            <input type="range" id="taskProgress" min="0" max="100" value="0" oninput="updateFormSlider(this.value)" />
+          </div>
+        </div>
+        <!-- Folder Path Selector -->
+        <div class="form-row">
+          <div class="form-group full">
+            <label>Folder Path <span style="color:var(--text2);font-size:0.65rem;text-transform:none;letter-spacing:0">(optional — select up to 3 levels)</span></label>
+            <div class="path-selector">
+              <div class="path-row">
+                <select class="path-select" id="pathL1" onchange="onPathChange(1)">
+                  <option value="">— No Folder —</option>
+                </select>
+              </div>
+              <div class="path-row" id="pathRow2" style="display:none">
+                <span class="path-arrow">└</span>
+                <select class="path-select" id="pathL2" onchange="onPathChange(2)">
+                  <option value="">— Select Sub-folder —</option>
+                </select>
+              </div>
+              <div class="path-row" id="pathRow3" style="display:none">
+                <span class="path-arrow" style="margin-left:12px">└</span>
+                <select class="path-select" id="pathL3" onchange="onPathChange(3)">
+                  <option value="">— Select Sub-sub-folder —</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group full">
+            <label>Comment / Notes</label>
+            <textarea id="taskComment" placeholder="Add any notes or comments..."></textarea>
+          </div>
+        </div>
+        <button class="btn-add" onclick="addTask()">+ Add Task</button>
+      </div>
+
+      <!-- Task List -->
+      <div class="panel">
+        <div class="panel-title">
+          <span class="dot" style="background:var(--accent2)"></span>
+          <span id="taskListTitle">All Tasks</span>
+        </div>
+        <div class="filters">
+          <button class="filter-btn active"     onclick="setStatusFilter('All',this)">All</button>
+          <button class="filter-btn f-pending"  onclick="setStatusFilter('Pending',this)">🟡 Pending</button>
+          <button class="filter-btn f-wip"      onclick="setStatusFilter('WIP',this)">🔵 In Progress</button>
+          <button class="filter-btn f-complete" onclick="setStatusFilter('Complete',this)">🟢 Complete</button>
+          <button class="filter-btn"            onclick="setStatusFilter('Daily',this)">Daily</button>
+          <button class="filter-btn"            onclick="setStatusFilter('Weekly',this)">Weekly</button>
+          <button class="filter-btn"            onclick="setStatusFilter('Monthly',this)">Monthly</button>
+        </div>
+        <div class="tasks-scroll">
+          <div id="taskListContainer"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Charts -->
+    <div class="right-sidebar">
+      <div class="panel">
+        <div class="panel-title"><span class="dot" style="background:var(--complete)"></span> Status Overview</div>
+        <div class="chart-wrap">
+          <canvas id="donutChart"></canvas>
+          <div class="chart-center"><div class="big" id="chartCenterNum">0</div><div class="small">Tasks</div></div>
+        </div>
+        <div class="legend" id="legend"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title"><span class="dot" style="background:var(--pending)"></span> By Task Type</div>
+        <div class="chart-wrap" style="height:150px"><canvas id="barChart"></canvas></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title"><span class="dot" style="background:var(--accent2)"></span> By Folder</div>
+        <div class="chart-wrap" style="height:150px"><canvas id="folderChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PASSWORD VAULT SECTION -->
+  <div id="vaultSection" style="display:none;">
+    <div class="panel vault-section">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
+        <div class="panel-title" style="margin-bottom:0;"><span class="dot" style="background:#ef4444"></span> Password Vault</div>
+        <div style="font-size:0.8rem;color:var(--text2);">🔒 Passwords are encrypted. Only visible in Admin mode.</div>
+      </div>
+      <!-- Locked state for viewers -->
+      <div id="vaultLocked" class="vault-locked hidden">
+        <div class="lock-icon">🔒</div>
+        <p>Password Vault is only accessible in <strong>Admin mode</strong>.<br>Please login with your PIN to view passwords.</p>
+      </div>
+      <!-- Unlocked state for admin -->
+      <div id="vaultUnlocked">
+        <div class="vault-search-row">
+          <div class="vault-search-wrap">
+            <span class="vault-search-icon">🔍</span>
+            <input type="text" id="vaultSearch" placeholder="Search by system name, username or environment..." oninput="renderVault()" />
+          </div>
+          <button class="btn-add-pwd" onclick="openPwdModal()">+ Add System</button>
+        </div>
+        <div class="pwd-grid" id="pwdGrid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add/Edit Password Modal -->
+  <div class="pwd-modal hidden" id="pwdModal">
+    <div class="pwd-modal-box">
+      <div class="pwd-modal-title" id="pwdModalTitle">🔐 Add New System</div>
+      <div class="pwd-modal-grid">
+        <div class="pwd-modal-group">
+          <label class="pwd-modal-label">System Name *</label>
+          <input type="text" class="pwd-modal-input" id="pwdSystemName" placeholder="e.g. SAP GRC" />
+        </div>
+        <div class="pwd-modal-group">
+          <label class="pwd-modal-label">Category</label>
+          <select class="pwd-modal-input" id="pwdEnv" onchange="toggleCustomCategory(this.value)">
+            <option value="SAP System">SAP System</option>
+            <option value="Website">Website</option>
+            <option value="Email">Email</option>
+            <option value="Windows">Windows / OS</option>
+            <option value="VPN">VPN</option>
+            <option value="Other">Other</option>
+            <option value="__custom__">+ Add Custom Category</option>
+          </select>
+          <input type="text" class="pwd-modal-input" id="pwdCustomCategory"
+            placeholder="Type your custom category..."
+            style="display:none;margin-top:6px;" />
+        </div>
+        <div class="pwd-modal-group">
+          <label class="pwd-modal-label">Sub-detail <span style="font-size:0.65rem;color:var(--text2);text-transform:none;">(e.g. Client No, Account Type)</span></label>
+          <input type="text" class="pwd-modal-input" id="pwdClient" placeholder="e.g. 100, Personal, Work..." />
+        </div>
+        <div class="pwd-modal-group">
+          <label class="pwd-modal-label">Username</label>
+          <input type="text" class="pwd-modal-input" id="pwdUsername" placeholder="e.g. PKOSHTA" />
+        </div>
+        <div class="pwd-modal-group full">
+          <label class="pwd-modal-label">Password *</label>
+          <div class="pwd-input-wrap">
+            <input type="password" class="pwd-modal-input" id="pwdPassword" placeholder="Enter password..." />
+            <button class="pwd-toggle-eye" onclick="togglePwdModalEye()" id="pwdModalEye">👁</button>
+          </div>
+        </div>
+        <div class="pwd-modal-group full">
+          <label class="pwd-modal-label">System URL</label>
+          <input type="text" class="pwd-modal-input" id="pwdUrl" placeholder="e.g. https://your-system.com" />
+        </div>
+        <div class="pwd-modal-group full">
+          <label class="pwd-modal-label">Notes</label>
+          <input type="text" class="pwd-modal-input" id="pwdNotes" placeholder="Any additional notes..." />
+        </div>
+      </div>
+      <div class="pwd-modal-btns">
+        <button class="pwd-save-btn" onclick="savePwd()">💾 Save</button>
+        <button class="pwd-cancel-btn" onclick="closePwdModal()">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ── Config ───────────────────────────────────────────────────────────────
+const API_URL = 'https://script.google.com/macros/s/AKfycbxpqixJED7D2KmYQgn55HVmTFHyY6R4yk0hGiMAhrYP7H1YRYmIFCuSLBW5Q6L5mKwP/exec';
+// SECRET_KEY is NOT stored here — it is fetched from Google Apps Script after PIN verification
+// This means even if someone opens this file in Notepad, they will find NO sensitive data
+let SECRET_KEY = ''; // will be set after successful PIN login
+
+// ── State ────────────────────────────────────────────────────────────────
+let tasks    = [];
+let folders  = []; // [{id, name, parentId, level}]
+let treeOpen = {}; // folderId -> bool (expanded)
+let passwords = []; // password vault entries
+let activeFolder = null; // null = All
+let activeStatus = 'All';
+let activeTab = 'tasks';
+let donutChart, barChart, folderChart;
+let saveTimeout = null;
+let isAdmin = false;
+
+// ── PIN / Auth ────────────────────────────────────────────────────────────
+function showPinModal() {
+  document.getElementById('pinModal').classList.remove('hidden');
+  document.getElementById('pinInput').value='';
+  document.getElementById('pinError').textContent='';
+  setTimeout(()=>document.getElementById('pinInput').focus(), 100);
+}
+
+async function submitPin() {
+  const pin = document.getElementById('pinInput').value.trim();
+  if (!pin) { document.getElementById('pinError').textContent = 'Please enter your PIN.'; return; }
+  document.getElementById('pinError').textContent = 'Verifying...';
+  try {
+    const res = await fetch(`${API_URL}?action=verifyPin&pin=${encodeURIComponent(pin)}`);
+    const data = await res.json();
+    if (data.success) {
+      isAdmin = true;
+      // Store secret key in memory only — received from Apps Script, never stored in HTML
+      SECRET_KEY = data.secretKey;
+      // Store in sessionStorage so page refresh keeps login (but key is not visible in HTML)
+      sessionStorage.setItem('tt_admin', '1');
+      sessionStorage.setItem('tt_sk', data.secretKey);
+      document.getElementById('pinModal').classList.add('hidden');
+      applyMode();
+      showToast('✅ Welcome Admin! Full access granted.');
+    } else {
+      document.getElementById('pinError').textContent = '❌ Wrong PIN. Try again.';
+      document.getElementById('pinInput').value='';
+      document.getElementById('pinInput').focus();
+    }
+  } catch(e) {
+    document.getElementById('pinError').textContent = '⚠️ Could not verify. Check connection.';
+  }
+}
+
+function enterViewerMode() {
+  isAdmin = false;
+  document.getElementById('pinModal').classList.add('hidden');
+  applyMode();
+  showToast('👁 Viewing in read-only mode.');
+}
+
+function logout() {
+  isAdmin = false;
+  SECRET_KEY = '';
+  sessionStorage.removeItem('tt_admin');
+  sessionStorage.removeItem('tt_sk');
+  applyMode();
+  showPinModal();
+  showToast('🚪 Logged out successfully.');
+}
+
+function applyMode() {
+  const body = document.body;
+  const adminBadge   = document.getElementById('adminBadge');
+  const logoutBtn    = document.getElementById('logoutBtn');
+  const viewerBanner = document.getElementById('viewerBanner');
+  if (isAdmin) {
+    body.classList.remove('viewer-mode');
+    adminBadge.classList.remove('hidden');
+    logoutBtn.classList.remove('hidden');
+    viewerBanner.classList.add('hidden');
+  } else {
+    body.classList.add('viewer-mode');
+    adminBadge.classList.add('hidden');
+    logoutBtn.classList.add('hidden');
+    viewerBanner.classList.remove('hidden');
+  }
+  if (activeTab==='vault') renderVault();
+}
+
+// ── Toast ────────────────────────────────────────────────────────────────
+function showToast(msg, type='success') {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = `toast ${type} show`;
+  setTimeout(()=>{ t.className='toast'; }, 3000);
+}
+
+// ── Persist helpers ──────────────────────────────────────────────────────
+function getPayload() { return { tasks, folders, treeOpen, passwords }; }
+
+async function saveToSheets(showMsg=true) {
+  try {
+    await fetch(API_URL, {
+      method:'POST', mode:'no-cors',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ action:'saveAll', key: SECRET_KEY, payload: getPayload() })
+    });
+    if(showMsg) showToast('✅ Saved to Google Sheets!');
+  } catch(e) {
+    showToast('❌ Save failed — check connection', 'error');
+  }
+}
+
+function scheduleSave() {
+  clearTimeout(saveTimeout);
+  saveTimeout = setTimeout(()=>saveToSheets(false), 1500);
+}
+
+async function loadFromSheets() {
+  document.getElementById('loadingOverlay').classList.remove('hidden');
+  try {
+    const res = await fetch(API_URL + '?action=getData');
+    const data = await res.json();
+    tasks    = data.tasks    || [];
+    folders  = data.folders  || getDefaultFolders();
+    treeOpen = data.treeOpen || {};
+    passwords = data.passwords || [];
+  } catch(e) {
+    // Fallback to localStorage
+    tasks   = JSON.parse(localStorage.getItem('tt_tasks')   || '[]');
+    folders = JSON.parse(localStorage.getItem('tt_folders') || JSON.stringify(getDefaultFolders()));
+    treeOpen= JSON.parse(localStorage.getItem('tt_open')    || '{}');
+    showToast('⚠️ Loaded from local backup', 'error');
+  }
+  document.getElementById('loadingOverlay').classList.add('hidden');
+  renderFolderTree();
+  renderPathSelects();
+  render();
+}
+
+async function syncNow() {
+  document.getElementById('loadingOverlay').classList.remove('hidden');
+  await loadFromSheets();
+  document.getElementById('loadingOverlay').classList.add('hidden');
+  showToast('🔄 Synced with Google Sheets!');
+}
+
+function getDefaultFolders() {
+  return [
+    {id:'f1', name:'Finance', parentId:null, level:1},
+    {id:'f2', name:'HR',      parentId:null, level:1},
+    {id:'f3', name:'GRC',     parentId:null, level:1},
+    {id:'f4', name:'ARA',     parentId:'f3', level:2},
+    {id:'f5', name:'BRM',     parentId:'f3', level:2},
+    {id:'f6', name:'ARM',     parentId:'f3', level:2},
+    {id:'f7', name:'EAM',     parentId:'f3', level:2},
+  ];
+}
+
+// ── Folder helpers ───────────────────────────────────────────────────────
+function uid() { return 'f'+Date.now()+Math.random().toString(36).slice(2,6); }
+
+function getChildren(parentId) {
+  return folders.filter(f=>f.parentId===parentId);
+}
+
+function getLevel(parentId) {
+  if (!parentId) return 1;
+  const p = folders.find(f=>f.id===parentId);
+  return p ? p.level+1 : 1;
+}
+
+function getFolderPath(folderId) {
+  if (!folderId) return '';
+  const parts = [];
+  let cur = folders.find(f=>f.id===folderId);
+  while(cur) {
+    parts.unshift(cur.name);
+    cur = cur.parentId ? folders.find(f=>f.id===cur.parentId) : null;
+  }
+  return parts.join(' › ');
+}
+
+function countTasksInFolder(folderId, includeChildren=true) {
+  if (!includeChildren) return tasks.filter(t=>t.folderId===folderId).length;
+  const ids = getAllDescendantIds(folderId);
+  ids.push(folderId);
+  return tasks.filter(t=>ids.includes(t.folderId)).length;
+}
+
+function getAllDescendantIds(folderId) {
+  let ids = [];
+  getChildren(folderId).forEach(c=>{
+    ids.push(c.id);
+    ids = ids.concat(getAllDescendantIds(c.id));
+  });
+  return ids;
+}
+
+function addRootFolder() {
+  const inp = document.getElementById('rootFolderInput');
+  const name = inp.value.trim();
+  if (!name) return;
+  if (folders.some(f=>f.name===name&&!f.parentId)) { showToast('Folder already exists!','error'); return; }
+  folders.push({id:uid(), name, parentId:null, level:1});
+  inp.value='';
+  saveAndRefresh();
+}
+
+function addSubFolder(parentId) {
+  const formId = 'sf_'+parentId;
+  const existing = document.getElementById(formId);
+  if (existing) { existing.classList.toggle('show'); return; }
+  // Show inline form
+  const parent = folders.find(f=>f.id===parentId);
+  if (!parent || parent.level >= 3) { showToast('Maximum 3 levels allowed!','error'); return; }
+  const row = document.getElementById('row_'+parentId);
+  const form = document.createElement('div');
+  form.className='add-subfolder-form show'; form.id=formId;
+  form.innerHTML=`<input type="text" placeholder="Sub-folder name..." maxlength="30" id="sfi_${parentId}" onkeypress="if(event.key==='Enter')confirmSubFolder('${parentId}')"/>
+    <button onclick="confirmSubFolder('${parentId}')">＋</button>`;
+  row.parentNode.insertBefore(form, row.nextSibling);
+  document.getElementById('sfi_'+parentId).focus();
+}
+
+function confirmSubFolder(parentId) {
+  const inp = document.getElementById('sfi_'+parentId);
+  const name = inp.value.trim();
+  if (!name) return;
+  const parent = folders.find(f=>f.id===parentId);
+  if (!parent) return;
+  folders.push({id:uid(), name, parentId, level:parent.level+1});
+  document.getElementById('sf_'+parentId)?.remove();
+  saveAndRefresh();
+}
+
+function deleteFolder(folderId) {
+  const f = folders.find(x=>x.id===folderId);
+  if (!confirm(`Delete folder "${f?.name}"? Tasks inside will become uncategorised.`)) return;
+  const toRemove = [folderId, ...getAllDescendantIds(folderId)];
+  folders = folders.filter(f=>!toRemove.includes(f.id));
+  tasks.forEach(t=>{ if(toRemove.includes(t.folderId)) t.folderId=null; });
+  if (activeFolder && toRemove.includes(activeFolder)) activeFolder=null;
+  saveAndRefresh();
+}
+
+function saveAndRefresh() {
+  renderFolderTree();
+  renderPathSelects();
+  render();
+  scheduleSave();
+}
+
+// ── Folder Tree Render ───────────────────────────────────────────────────
+function renderFolderTree() {
+  const tree = document.getElementById('folderTree');
+  let html = renderTreeNode(null, 0);
+  tree.innerHTML = html;
+}
+
+function renderTreeNode(parentId, depth) {
+  const children = getChildren(parentId);
+  let html = '';
+
+  if (parentId === null) {
+    // "All Tasks" button
+    const isActive = activeFolder === null;
+    html += `<div class="ftree-item">
+      <div class="ftree-row ${isActive?'active':''}" onclick="setFolder(null)">
+        <span class="ftree-toggle leaf">▶</span>
+        <span class="ftree-icon">🗂</span>
+        <span class="ftree-name">All Tasks</span>
+        <span class="ftree-count">${tasks.length}</span>
+      </div>
+    </div>`;
+  }
+
+  children.forEach(f=>{
+    const hasKids = getChildren(f.id).length > 0;
+    const isOpen  = treeOpen[f.id] !== false;
+    const isActive= activeFolder === f.id;
+    const cnt     = countTasksInFolder(f.id, true);
+    const icon    = f.level===1?'📁':f.level===2?'📂':'📄';
+
+    html += `<div class="ftree-item">
+      <div class="ftree-row ${isActive?'active':''}" id="row_${f.id}" onclick="setFolder('${f.id}')">
+        <span class="ftree-toggle ${hasKids?(isOpen?'open':''):' leaf'}" onclick="event.stopPropagation();toggleTree('${f.id}')">${hasKids?'▶':''}</span>
+        <span class="ftree-icon">${icon}</span>
+        <span class="ftree-name">${esc(f.name)}</span>
+        <span class="ftree-count">${cnt}</span>
+        <span class="ftree-actions">
+          ${f.level<3?`<button class="ftree-action-btn" onclick="event.stopPropagation();addSubFolder('${f.id}')" title="Add sub-folder">＋</button>`:''}
+          <button class="ftree-action-btn del" onclick="event.stopPropagation();deleteFolder('${f.id}')" title="Delete">✕</button>
+        </span>
+      </div>`;
+
+    if (hasKids) {
+      html += `<div class="ftree-children ${isOpen?'':'collapsed'}" id="kids_${f.id}">
+        ${renderTreeNode(f.id, depth+1)}
+      </div>`;
+    }
+    html += `</div>`;
+  });
+
+  return html;
+}
+
+function toggleTree(folderId) {
+  treeOpen[folderId] = treeOpen[folderId] === false ? true : false;
+  renderFolderTree();
+  scheduleSave();
+}
+
+function setFolder(folderId) {
+  activeFolder = folderId;
+  renderFolderTree();
+  render();
+}
+
+// ── Path Selects in Form ─────────────────────────────────────────────────
+function renderPathSelects() {
+  const l1 = document.getElementById('pathL1');
+  const cur = l1.value;
+  l1.innerHTML = '<option value="">— No Folder —</option>';
+  folders.filter(f=>f.parentId===null).forEach(f=>{
+    l1.innerHTML += `<option value="${f.id}">${esc(f.name)}</option>`;
+  });
+  l1.value = cur;
+  onPathChange(1);
+}
+
+function onPathChange(level) {
+  if (level===1) {
+    const v = document.getElementById('pathL1').value;
+    const row2 = document.getElementById('pathRow2');
+    const l2   = document.getElementById('pathL2');
+    const kids = folders.filter(f=>f.parentId===v&&v!=='');
+    if (kids.length && v) {
+      l2.innerHTML='<option value="">— Select Sub-folder —</option>';
+      kids.forEach(f=>{ l2.innerHTML+=`<option value="${f.id}">${esc(f.name)}</option>`; });
+      row2.style.display='flex';
+    } else { row2.style.display='none'; }
+    document.getElementById('pathRow3').style.display='none';
+  }
+  if (level===2) {
+    const v = document.getElementById('pathL2').value;
+    const row3 = document.getElementById('pathRow3');
+    const l3   = document.getElementById('pathL3');
+    const kids = folders.filter(f=>f.parentId===v&&v!=='');
+    if (kids.length && v) {
+      l3.innerHTML='<option value="">— Select Sub-sub-folder —</option>';
+      kids.forEach(f=>{ l3.innerHTML+=`<option value="${f.id}">${esc(f.name)}</option>`; });
+      row3.style.display='flex';
+    } else { row3.style.display='none'; }
+  }
+}
+
+function getSelectedFolderId() {
+  const l3v = document.getElementById('pathL3').value;
+  const l2v = document.getElementById('pathL2').value;
+  const l1v = document.getElementById('pathL1').value;
+  if (l3v) return l3v;
+  if (l2v) return l2v;
+  if (l1v) return l1v;
+  return null;
+}
+
+// ── Task CRUD ────────────────────────────────────────────────────────────
+function getStatus(p) { return p===0?'Pending':p===100?'Complete':'WIP'; }
+function getColor(p)  {
+  if(p===0)   return '#f59e0b';
+  if(p===100) return '#10b981';
+  if(p>=70)   return '#3b82f6';
+  if(p>=40)   return '#6c63ff';
+  return '#f59e0b';
+}
+
+function addTask() {
+  if (!isAdmin) { showToast('⛔ View only mode — login as Admin to add tasks.','error'); return; }
+  const name = document.getElementById('taskName').value.trim();
+  if (!name) { showToast('Please enter a task name!','error'); return; }
+  const p = parseInt(document.getElementById('taskProgress').value);
+  const folderId = getSelectedFolderId();
+  tasks.unshift({
+    id: Date.now(), name,
+    type: document.getElementById('taskType').value,
+    progress: p, status: getStatus(p),
+    folderId,
+    comment: document.getElementById('taskComment').value.trim(),
+    date: new Date().toLocaleDateString('en-GB')
+  });
+  document.getElementById('taskName').value='';
+  document.getElementById('taskComment').value='';
+  document.getElementById('taskProgress').value=0;
+  updateFormSlider(0);
+  saveAndRefresh();
+  saveToSheets();
+}
+
+function deleteTask(id) {
+  if (!isAdmin) { showToast('⛔ View only mode — login as Admin to delete tasks.','error'); return; }
+  if (!confirm('Delete this task?')) return;
+  tasks=tasks.filter(t=>t.id!==id);
+  saveAndRefresh();
+  saveToSheets();
+}
+
+function updateProgress(id, val) {
+  if (!isAdmin) return;
+  const t=tasks.find(t=>t.id===id);
+  if(!t) return;
+  t.progress=parseInt(val); t.status=getStatus(t.progress);
+  saveAndRefresh();
+  scheduleSave();
+}
+
+function liveSlider(id,el) {
+  const p=parseInt(el.value), col=getColor(p);
+  const fill=document.getElementById('fill_'+id);
+  const pct =document.getElementById('pct_'+id);
+  if(fill){fill.style.width=p+'%';fill.style.background=col;}
+  if(pct) {pct.textContent=p+'%';pct.style.color=col;}
+  el.style.background=`linear-gradient(to right,${col} ${p}%,#e2e8f0 ${p}%)`;
+}
+
+function updateFormSlider(val) {
+  const p=parseInt(val);
+  document.getElementById('formPctLabel').textContent=p+'%';
+  document.getElementById('taskProgress').style.background=
+    `linear-gradient(to right,${getColor(p)} ${p}%,#e2e8f0 ${p}%)`;
+}
+
+function setStatusFilter(f,btn) {
+  activeStatus=f;
+  document.querySelectorAll('.filter-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  render();
+}
+
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// ── Task Card HTML ───────────────────────────────────────────────────────
+function taskCardHTML(t) {
+  const col      = getColor(t.progress);
+  const icon     = t.status==='Pending'?'⏳':t.status==='WIP'?'🔄':'✅';
+  const lbl      = t.status==='WIP'?'In Progress':t.status;
+  const path     = t.folderId ? getFolderPath(t.folderId) : '';
+  const isComplete = t.status === 'Complete';
+  const sliderDisabled = isComplete ? 'disabled' : '';
+
+  return `
+  <div class="task-card ${t.status}">
+    <div class="task-top">
+      <div class="task-name task-name-click" onclick="${isComplete ? '' : `openEditModal(${t.id})`}"
+        title="${isComplete ? '' : 'Click to edit task'}"
+        style="${isComplete ? '' : 'cursor:pointer'}">${esc(t.name)}
+        ${!isComplete ? `<span style="font-size:0.68rem;color:var(--accent);margin-left:5px;font-weight:400;">✏️ edit</span>` : ''}
+      </div>
+      <div class="task-badges">
+        <span class="badge ${t.type}">${t.type}</span>
+        <span class="status-pill ${t.status}">${icon} ${lbl}</span>
+      </div>
+    </div>
+    <div class="task-progress-area">
+      <div class="progress-header">
+        <span class="progress-label">Progress</span>
+        <span class="progress-pct" id="pct_${t.id}" style="color:${col}">${t.progress}%</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="fill_${t.id}" style="width:${t.progress}%;background:${col}"></div>
+      </div>
+      <input type="range" class="task-slider" min="0" max="100" value="${t.progress}"
+        ${sliderDisabled}
+        style="background:linear-gradient(to right,${col} ${t.progress}%,#e2e8f0 ${t.progress}%)"
+        oninput="liveSlider(${t.id},this)" onchange="updateProgress(${t.id},this.value)" />
+      ${isComplete ? `<div style="font-size:0.7rem;color:var(--text2);margin-top:3px;font-style:italic;">🔒 Progress locked for completed tasks</div>` : ''}
+    </div>
+    ${t.comment?`<div class="task-comment">💬 ${esc(t.comment)}</div>`:''}
+    <div class="task-bottom">
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+        <span class="task-date">📅 ${t.date}</span>
+        ${path?`<span class="task-folder-path">📁 ${esc(path)}</span>`:''}
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;">
+        ${isComplete
+          ? `<button class="btn-reopen" onclick="reopenTask(${t.id})">🔄 Reopen</button>`
+          : `<button class="btn-delete" onclick="deleteTask(${t.id})">🗑 Delete</button>`
+        }
+      </div>
+    </div>
+  </div>`;
+}
+
+// ── Main Render ──────────────────────────────────────────────────────────
+function render() {
+  const searchQ = document.getElementById('searchInput').value.trim().toLowerCase();
+
+  // Stats (always full dataset)
+  const total    = tasks.length;
+  const pending  = tasks.filter(t=>t.status==='Pending').length;
+  const wip      = tasks.filter(t=>t.status==='WIP').length;
+  const complete = tasks.filter(t=>t.status==='Complete').length;
+  const avg      = total?Math.round(tasks.reduce((s,t)=>s+t.progress,0)/total):0;
+
+  document.getElementById('statTotal').textContent    = total;
+  document.getElementById('statAvg').textContent      = avg+'%';
+  document.getElementById('avgBar').style.width       = avg+'%';
+  document.getElementById('statPending').textContent  = pending;
+  document.getElementById('statWip').textContent      = wip;
+  document.getElementById('statComplete').textContent = complete;
+  document.getElementById('pctPending').textContent   = total?Math.round(pending/total*100)+'% of total':'0%';
+  document.getElementById('pctWip').textContent       = total?Math.round(wip/total*100)+'% of total':'0%';
+  document.getElementById('pctComplete').textContent  = total?Math.round(complete/total*100)+'% of total':'0%';
+
+  // Filter by folder
+  let filtered = [...tasks];
+  if (activeFolder) {
+    const ids = [activeFolder, ...getAllDescendantIds(activeFolder)];
+    filtered = filtered.filter(t=>ids.includes(t.folderId));
+  }
+
+  // Filter by status/type
+  if      (activeStatus==='Pending')  filtered=filtered.filter(t=>t.status==='Pending');
+  else if (activeStatus==='WIP')      filtered=filtered.filter(t=>t.status==='WIP');
+  else if (activeStatus==='Complete') filtered=filtered.filter(t=>t.status==='Complete');
+  else if (['Daily','Weekly','Monthly'].includes(activeStatus)) filtered=filtered.filter(t=>t.type===activeStatus);
+
+  // Search
+  if (searchQ) filtered=filtered.filter(t=>
+    t.name.toLowerCase().includes(searchQ)||
+    (t.comment&&t.comment.toLowerCase().includes(searchQ))||
+    (t.folderId&&getFolderPath(t.folderId).toLowerCase().includes(searchQ))
+  );
+
+  // Title
+  document.getElementById('taskListTitle').textContent =
+    activeFolder ? `📁 ${getFolderPath(activeFolder)}` : 'All Tasks';
+
+  const container = document.getElementById('taskListContainer');
+
+  if (!filtered.length) {
+    container.innerHTML=`<div class="empty-state"><div class="icon">📋</div><p>${searchQ?'No tasks match your search.':'No tasks here yet!<br>Add your first task above.'}</p></div>`;
+  } else if (activeFolder || searchQ) {
+    // Flat view
+    container.innerHTML = filtered.map(taskCardHTML).join('');
+  } else {
+    // Grouped by top-level folder
+    let html='';
+    const rootFolders = folders.filter(f=>f.parentId===null);
+
+    rootFolders.forEach(rf=>{
+      const ids = [rf.id, ...getAllDescendantIds(rf.id)];
+      const grpTasks = filtered.filter(t=>ids.includes(t.folderId));
+      if (!grpTasks.length) return;
+      const isOpen = treeOpen['g_'+rf.id] !== false;
+      html+=`<div class="task-group">
+        <div class="group-header" onclick="toggleGroupView('${rf.id}')">
+          <div class="group-left">
+            <span>📁</span>
+            <span class="group-name">${esc(rf.name)}</span>
+            <span class="group-count">${grpTasks.length} task${grpTasks.length!==1?'s':''}</span>
+          </div>
+          <span class="collapse-arrow ${isOpen?'open':''}">▼</span>
+        </div>
+        <div class="group-body ${isOpen?'':'collapsed'}">
+          ${grpTasks.map(taskCardHTML).join('')}
+        </div>
+      </div>`;
+    });
+
+    // Uncategorised
+    const uncatTasks = filtered.filter(t=>!t.folderId);
+    if (uncatTasks.length) {
+      const isOpen = treeOpen['g_uncat'] !== false;
+      html+=`<div class="task-group">
+        <div class="group-header" onclick="toggleGroupView('uncat')">
+          <div class="group-left">
+            <span>📋</span>
+            <span class="group-name">Uncategorised</span>
+            <span class="group-count">${uncatTasks.length} task${uncatTasks.length!==1?'s':''}</span>
+          </div>
+          <span class="collapse-arrow ${isOpen?'open':''}">▼</span>
+        </div>
+        <div class="group-body ${isOpen?'':'collapsed'}">
+          ${uncatTasks.map(taskCardHTML).join('')}
+        </div>
+      </div>`;
+    }
+
+    if (!html) html=`<div class="empty-state"><div class="icon">📋</div><p>No tasks yet.</p></div>`;
+    container.innerHTML=html;
+  }
+
+  updateCharts(pending,wip,complete);
+}
+
+function toggleGroupView(id) {
+  const key='g_'+id;
+  treeOpen[key] = treeOpen[key]===false ? true : false;
+  render();
+}
+
+// ── Charts ───────────────────────────────────────────────────────────────
+function updateCharts(pending,wip,complete) {
+  const total=pending+wip+complete;
+  const data=[pending,wip,complete];
+  const colors=['#f59e0b','#3b82f6','#10b981'];
+  const labels=['Pending','In Progress','Complete'];
+  document.getElementById('chartCenterNum').textContent=total;
+
+  if(donutChart){donutChart.data.datasets[0].data=data;donutChart.update();}
+  else {
+    donutChart=new Chart(document.getElementById('donutChart'),{
+      type:'doughnut',
+      data:{labels,datasets:[{data,backgroundColor:colors,borderWidth:0,hoverOffset:5}]},
+      options:{cutout:'70%',plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>` ${c.label}: ${c.raw}`}}},animation:{duration:500}}
+    });
+  }
+
+  const pcts=data.map(v=>total?Math.round(v/total*100):0);
+  document.getElementById('legend').innerHTML=labels.map((l,i)=>`
+    <div class="legend-item">
+      <div class="legend-dot" style="background:${colors[i]}"></div>
+      <span class="legend-label">${l}</span>
+      <div class="legend-bar-wrap"><div class="legend-bar" style="width:${pcts[i]}%;background:${colors[i]}"></div></div>
+      <span class="legend-pct" style="color:${colors[i]}">${pcts[i]}%</span>
+    </div>`).join('');
+
+  const daily=tasks.filter(t=>t.type==='Daily').length;
+  const weekly=tasks.filter(t=>t.type==='Weekly').length;
+  const monthly=tasks.filter(t=>t.type==='Monthly').length;
+  if(barChart){barChart.data.datasets[0].data=[daily,weekly,monthly];barChart.update();}
+  else {
+    barChart=new Chart(document.getElementById('barChart'),{
+      type:'bar',
+      data:{labels:['Daily','Weekly','Monthly'],datasets:[{data:[daily,weekly,monthly],backgroundColor:['rgba(108,99,255,0.7)','rgba(255,101,132,0.7)','rgba(16,185,129,0.7)'],borderRadius:7,borderSkipped:false}]},
+      options:{plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{color:'#6b7280',font:{family:'DM Sans'}},border:{display:false}},y:{grid:{color:'rgba(0,0,0,0.06)'},ticks:{color:'#6b7280',stepSize:1,font:{family:'DM Sans'}},border:{display:false}}},animation:{duration:400}}
+    });
+  }
+
+  // Folder chart — top-level folders only
+  const rootF = folders.filter(f=>f.parentId===null).slice(0,7);
+  const fData = rootF.map(f=>countTasksInFolder(f.id,true));
+  const fLabels = rootF.map(f=>f.name);
+  const fColors=['#6c63ff','#ff6584','#10b981','#f59e0b','#3b82f6','#a78bfa','#fb923c'];
+  if(folderChart){folderChart.data.labels=fLabels;folderChart.data.datasets[0].data=fData;folderChart.data.datasets[0].backgroundColor=fColors.slice(0,fLabels.length);folderChart.update();}
+  else {
+    folderChart=new Chart(document.getElementById('folderChart'),{
+      type:'bar',
+      data:{labels:fLabels,datasets:[{data:fData,backgroundColor:fColors.slice(0,fLabels.length),borderRadius:7,borderSkipped:false}]},
+      options:{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{grid:{color:'rgba(0,0,0,0.06)'},ticks:{color:'#6b7280',stepSize:1,font:{family:'DM Sans'}},border:{display:false}},y:{grid:{display:false},ticks:{color:'#6b7280',font:{family:'DM Sans',size:10}},border:{display:false}}},animation:{duration:400}}
+    });
+  }
+}
+
+
+// ── Tile Filter (clickable stat cards) ──────────────────────────────────
+function tileFilter(status) {
+  // Update activeStatus
+  activeStatus = status;
+  // Update filter buttons highlight
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  const map = {'All':'All','Pending':'Pending','WIP':'WIP','Complete':'Complete'};
+  document.querySelectorAll('.filter-btn').forEach(b => {
+    const txt = b.textContent.trim();
+    if (status === 'All' && (txt === 'All')) b.classList.add('active');
+    if (status === 'Pending' && txt.includes('Pending')) b.classList.add('active');
+    if (status === 'WIP' && txt.includes('In Progress')) b.classList.add('active');
+    if (status === 'Complete' && txt.includes('Complete')) b.classList.add('active');
+  });
+  // Update tile active state
+  document.querySelectorAll('.stat-card').forEach(c => c.classList.remove('tile-active'));
+  if (status === 'All') {
+    document.querySelectorAll('.stat-card.total, .stat-card.avg').forEach(c => c.classList.add('tile-active'));
+  } else if (status === 'Pending') {
+    document.querySelector('.stat-card.pending')?.classList.add('tile-active');
+  } else if (status === 'WIP') {
+    document.querySelector('.stat-card.wip')?.classList.add('tile-active');
+  } else if (status === 'Complete') {
+    document.querySelector('.stat-card.complete')?.classList.add('tile-active');
+  }
+  // Scroll to task list
+  document.querySelector('.middle-col')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  render();
+}
+
+// ── Edit Modal ────────────────────────────────────────────────────────────
+let editingTaskId = null;
+
+function openEditModal(id) {
+  if (!isAdmin) { showToast('⛔ View only mode — login as Admin to edit tasks.', 'error'); return; }
+  const t = tasks.find(t => t.id === id);
+  if (!t) return;
+  editingTaskId = id;
+
+  document.getElementById('editTaskName').value  = t.name;
+  document.getElementById('editTaskType').value  = t.type;
+  document.getElementById('editComment').value   = t.comment || '';
+  document.getElementById('editProgress').value  = t.progress;
+  updateEditSlider(t.progress);
+
+  // Populate folder selects
+  populateEditFolderSelects(t.folderId);
+
+  document.getElementById('editModal').classList.remove('hidden');
+  setTimeout(() => document.getElementById('editTaskName').focus(), 100);
+}
+
+function closeEditModal() {
+  document.getElementById('editModal').classList.add('hidden');
+  editingTaskId = null;
+}
+
+function updateEditSlider(val) {
+  const p = parseInt(val);
+  document.getElementById('editPctLabel').textContent = p + '%';
+  document.getElementById('editProgress').style.background =
+    `linear-gradient(to right,${getColor(p)} ${p}%,#e2e8f0 ${p}%)`;
+}
+
+function populateEditFolderSelects(currentFolderId) {
+  const l1 = document.getElementById('editPathL1');
+  l1.innerHTML = '<option value="">— No Folder —</option>';
+  folders.filter(f => f.parentId === null).forEach(f => {
+    l1.innerHTML += `<option value="${f.id}">${esc(f.name)}</option>`;
+  });
+
+  // Find the folder path for current folderId
+  if (!currentFolderId) { l1.value=''; onEditPathChange(1); return; }
+
+  // Build path chain
+  let chain = [];
+  let cur = folders.find(f => f.id === currentFolderId);
+  while (cur) {
+    chain.unshift(cur);
+    cur = cur.parentId ? folders.find(f => f.id === cur.parentId) : null;
+  }
+
+  if (chain[0]) { l1.value = chain[0].id; onEditPathChange(1); }
+  if (chain[1]) {
+    setTimeout(() => {
+      document.getElementById('editPathL2').value = chain[1].id;
+      onEditPathChange(2);
+      if (chain[2]) {
+        setTimeout(() => { document.getElementById('editPathL3').value = chain[2].id; }, 50);
+      }
+    }, 50);
+  }
+}
+
+function onEditPathChange(level) {
+  if (level === 1) {
+    const v = document.getElementById('editPathL1').value;
+    const row2 = document.getElementById('editPathRow2');
+    const l2   = document.getElementById('editPathL2');
+    const kids = folders.filter(f => f.parentId === v && v !== '');
+    if (kids.length && v) {
+      l2.innerHTML = '<option value="">— Select Sub-folder —</option>';
+      kids.forEach(f => { l2.innerHTML += `<option value="${f.id}">${esc(f.name)}</option>`; });
+      row2.style.display = 'block';
+    } else { row2.style.display = 'none'; }
+    document.getElementById('editPathRow3').style.display = 'none';
+  }
+  if (level === 2) {
+    const v = document.getElementById('editPathL2').value;
+    const row3 = document.getElementById('editPathRow3');
+    const l3   = document.getElementById('editPathL3');
+    const kids = folders.filter(f => f.parentId === v && v !== '');
+    if (kids.length && v) {
+      l3.innerHTML = '<option value="">— Select Sub-sub-folder —</option>';
+      kids.forEach(f => { l3.innerHTML += `<option value="${f.id}">${esc(f.name)}</option>`; });
+      row3.style.display = 'block';
+    } else { row3.style.display = 'none'; }
+  }
+}
+
+function getEditSelectedFolderId() {
+  const l3v = document.getElementById('editPathL3').value;
+  const l2v = document.getElementById('editPathL2').value;
+  const l1v = document.getElementById('editPathL1').value;
+  if (l3v) return l3v;
+  if (l2v) return l2v;
+  if (l1v) return l1v;
+  return null;
+}
+
+function saveEditTask() {
+  const t = tasks.find(t => t.id === editingTaskId);
+  if (!t) return;
+  const name = document.getElementById('editTaskName').value.trim();
+  if (!name) { showToast('Task name cannot be empty!', 'error'); return; }
+
+  t.name     = name;
+  t.type     = document.getElementById('editTaskType').value;
+  t.comment  = document.getElementById('editComment').value.trim();
+  t.progress = parseInt(document.getElementById('editProgress').value);
+  t.status   = getStatus(t.progress);
+  t.folderId = getEditSelectedFolderId();
+
+  closeEditModal();
+  saveAndRefresh();
+  saveToSheets();
+  showToast('✅ Task updated successfully!');
+}
+
+// ── Reopen completed task ─────────────────────────────────────────────────
+function reopenTask(id) {
+  if (!isAdmin) { showToast('⛔ View only mode — login as Admin.', 'error'); return; }
+  const t = tasks.find(t => t.id === id);
+  if (!t) return;
+  if (!confirm(`Reopen task "${t.name}"? It will be set back to Pending.`)) return;
+  t.progress = 0;
+  t.status   = 'Pending';
+  saveAndRefresh();
+  saveToSheets();
+  showToast('🔄 Task reopened and set to Pending!');
+}
+
+
+// ── Tab switching ────────────────────────────────────────────────────────
+function switchTab(tab) {
+  activeTab = tab;
+  const tasksSection = document.querySelector('.stats-row');
+  const mainGrid     = document.querySelector('.main-grid');
+  const searchBar    = document.querySelector('[id="searchInput"]')?.closest('div[style*="margin-bottom:18px"]');
+  const vaultSection = document.getElementById('vaultSection');
+  const tabTasks     = document.getElementById('tabTasks');
+  const tabVault     = document.getElementById('tabVault');
+
+  if (tab === 'tasks') {
+    if(tasksSection) tasksSection.style.display='';
+    if(mainGrid)     mainGrid.style.display='';
+    if(searchBar)    searchBar.style.display='';
+    vaultSection.style.display='none';
+    tabTasks.style.background=  'var(--accent)';
+    tabTasks.style.color=        'white';
+    tabTasks.style.borderColor=  'var(--accent)';
+    tabVault.style.background=   'transparent';
+    tabVault.style.color=        'var(--text2)';
+    tabVault.style.borderColor=  'var(--border)';
+  } else {
+    if(tasksSection) tasksSection.style.display='none';
+    if(mainGrid)     mainGrid.style.display='none';
+    if(searchBar)    searchBar.style.display='none';
+    vaultSection.style.display='block';
+    tabVault.style.background=  'var(--accent)';
+    tabVault.style.color=        'white';
+    tabVault.style.borderColor=  'var(--accent)';
+    tabTasks.style.background=   'transparent';
+    tabTasks.style.color=        'var(--text2)';
+    tabTasks.style.borderColor=  'var(--border)';
+    renderVault();
+  }
+}
+
+// ── Simple XOR encryption (obfuscation for Google Sheets) ────────────────
+// ── AES-256 Encryption using CryptoJS ───────────────────────────────────
+// Passwords are encrypted with AES-256 before saving to Google Sheets
+// The encryption key is derived from your SECRET_KEY — never stored in HTML
+// Even Google cannot read your passwords in the Sheet without this key
+
+function getVaultKey() {
+  return SECRET_KEY ? SECRET_KEY + '_vault_aes256' : '';
+}
+
+function xorEncrypt(str) {
+  // AES-256 encryption — much stronger than XOR
+  try {
+    const key = getVaultKey();
+    if (!key) return '';
+    return CryptoJS.AES.encrypt(str, key).toString();
+  } catch(e) { return ''; }
+}
+
+function xorDecrypt(encoded) {
+  // AES-256 decryption
+  try {
+    const key = getVaultKey();
+    if (!key || !encoded) return '';
+    const bytes = CryptoJS.AES.decrypt(encoded, key);
+    const result = bytes.toString(CryptoJS.enc.Utf8);
+    return result || '';
+  } catch(e) { return '❌ Cannot decrypt'; }
+}
+
+// ── Password Vault Render ─────────────────────────────────────────────────
+function renderVault() {
+  const locked   = document.getElementById('vaultLocked');
+  const unlocked = document.getElementById('vaultUnlocked');
+
+  if (!isAdmin) {
+    locked.classList.remove('hidden');
+    unlocked.style.display='none';
+    return;
+  }
+  locked.classList.add('hidden');
+  unlocked.style.display='block';
+
+  const q = (document.getElementById('vaultSearch')?.value || '').toLowerCase();
+  let filtered = passwords;
+  if (q) filtered = passwords.filter(p=>
+    p.systemName?.toLowerCase().includes(q) ||
+    p.username?.toLowerCase().includes(q) ||
+    p.env?.toLowerCase().includes(q) ||
+    p.notes?.toLowerCase().includes(q)
+  );
+
+  const grid = document.getElementById('pwdGrid');
+  if (!filtered.length) {
+    grid.innerHTML=`<div class="pwd-empty" style="grid-column:1/-1"><div class="icon">🔐</div><p>${q?'No systems match your search.':'No systems added yet.<br>Click "+ Add System" to get started!'}</p></div>`;
+    return;
+  }
+
+  grid.innerHTML = filtered.map(p => {
+    const decPwd = xorDecrypt(p.password);
+    const envClass = ['SAP System','Website','Email','Windows','VPN'].includes(p.env) ? p.env.replace(' ','') : 'Other';
+    const envLabel = p.env || 'Other';
+    return `
+    <div class="pwd-card">
+      <div class="pwd-card-header">
+        <div class="pwd-system-name">${esc(p.systemName||'Unknown System')}</div>
+        <span class="pwd-env-badge ${envClass}">${esc(envLabel)}</span>
+      </div>
+      ${p.client?`<div class="pwd-field"><span class="pwd-field-label">Client</span><span class="pwd-field-value">${esc(p.client)}</span></div>`:''}
+      ${p.username?`<div class="pwd-field"><span class="pwd-field-label">Username</span><span class="pwd-field-value">${esc(p.username)}</span></div>`:''}
+      <div class="pwd-field">
+        <span class="pwd-field-label">Password</span>
+        <span class="pwd-field-value masked" id="pwdval_${p.id}">••••••••</span>
+        <button onclick="togglePwdView('${p.id}','${p.password}')" style="background:none;border:none;cursor:pointer;font-size:0.85rem;color:var(--text2);padding:0 4px;" id="pwdeye_${p.id}">👁</button>
+      </div>
+      ${p.url?`<div class="pwd-field"><span class="pwd-field-label">URL</span><span class="pwd-field-value"><a href="${esc(p.url)}" target="_blank">🔗 Open</a></span></div>`:''}
+      ${p.notes?`<div class="pwd-field"><span class="pwd-field-label">Notes</span><span class="pwd-field-value" style="color:var(--text2);font-size:0.8rem;">${esc(p.notes)}</span></div>`:''}
+      <div class="pwd-actions">
+        <button class="pwd-action-btn" id="copybtn_${p.id}" onclick="copyPwd('${p.id}','${p.password}')">📋 Copy Password</button>
+        <button class="pwd-action-btn" onclick="openPwdModal('${p.id}')">✏️ Edit</button>
+        <button class="pwd-action-btn danger" onclick="deletePwd('${p.id}')">🗑 Delete</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function togglePwdView(id, encPwd) {
+  const el  = document.getElementById('pwdval_'+id);
+  const eye = document.getElementById('pwdeye_'+id);
+  if (el.classList.contains('masked')) {
+    el.textContent = xorDecrypt(encPwd);
+    el.classList.remove('masked');
+    eye.textContent = '🙈';
+  } else {
+    el.textContent = '••••••••';
+    el.classList.add('masked');
+    eye.textContent = '👁';
+  }
+}
+
+function copyPwd(id, encPwd) {
+  const pwd = xorDecrypt(encPwd);
+  navigator.clipboard.writeText(pwd).then(()=>{
+    const btn = document.getElementById('copybtn_'+id);
+    const orig = btn.textContent;
+    btn.textContent = '✅ Copied!';
+    btn.classList.add('copy-ok');
+    setTimeout(()=>{ btn.textContent=orig; btn.classList.remove('copy-ok'); }, 2000);
+  });
+}
+
+// ── Password Modal ────────────────────────────────────────────────────────
+let editingPwdId = null;
+
+function toggleCustomCategory(val) {
+  const customInp = document.getElementById('pwdCustomCategory');
+  if (val === '__custom__') {
+    customInp.style.display = 'block';
+    customInp.focus();
+  } else {
+    customInp.style.display = 'none';
+    customInp.value = '';
+  }
+}
+
+function openPwdModal(id=null) {
+  if (!isAdmin) { showToast('⛔ Admin only','error'); return; }
+  editingPwdId = id;
+  document.getElementById('pwdModalTitle').textContent = id ? '✏️ Edit System' : '🔐 Add New System';
+
+  if (id) {
+    const p = passwords.find(p=>p.id===id);
+    if (!p) return;
+    document.getElementById('pwdSystemName').value = p.systemName||'';
+    document.getElementById('pwdClient').value     = p.client||'';
+    document.getElementById('pwdUsername').value   = p.username||'';
+    document.getElementById('pwdPassword').value   = xorDecrypt(p.password);
+    document.getElementById('pwdUrl').value        = p.url||'';
+    document.getElementById('pwdNotes').value      = p.notes||'';
+    // Handle category — check if it's a standard or custom one
+    const stdCats = ['SAP System','Website','Email','Windows / OS','VPN','Other'];
+    const sel = document.getElementById('pwdEnv');
+    const customInp = document.getElementById('pwdCustomCategory');
+    // Map old env values to new
+    const envMap = {'PRD':'SAP System','QAS':'SAP System','DEV':'SAP System'};
+    const mappedEnv = envMap[p.env] || p.env || 'SAP System';
+    const isStd = ['SAP System','Website','Email','Windows','VPN','Other'].includes(mappedEnv);
+    if (isStd) {
+      sel.value = mappedEnv;
+      customInp.style.display='none';
+    } else {
+      sel.value = '__custom__';
+      customInp.style.display='block';
+      customInp.value = mappedEnv;
+    }
+  } else {
+    ['pwdSystemName','pwdClient','pwdUsername','pwdPassword','pwdUrl','pwdNotes'].forEach(id=>{ document.getElementById(id).value=''; });
+    document.getElementById('pwdEnv').value='SAP System';
+    document.getElementById('pwdCustomCategory').style.display='none';
+    document.getElementById('pwdCustomCategory').value='';
+  }
+  document.getElementById('pwdModal').classList.remove('hidden');
+  setTimeout(()=>document.getElementById('pwdSystemName').focus(),100);
+}
+
+function closePwdModal() {
+  document.getElementById('pwdModal').classList.add('hidden');
+  editingPwdId=null;
+}
+
+function togglePwdModalEye() {
+  const inp = document.getElementById('pwdPassword');
+  const eye = document.getElementById('pwdModalEye');
+  if (inp.type==='password') { inp.type='text'; eye.textContent='🙈'; }
+  else { inp.type='password'; eye.textContent='👁'; }
+}
+
+function savePwd() {
+  const systemName = document.getElementById('pwdSystemName').value.trim();
+  const rawPwd     = document.getElementById('pwdPassword').value;
+  if (!systemName) { showToast('System name is required!','error'); return; }
+  if (!rawPwd)     { showToast('Password is required!','error'); return; }
+
+  const selEnv = document.getElementById('pwdEnv').value;
+  const customCat = document.getElementById('pwdCustomCategory').value.trim();
+  const finalCategory = selEnv === '__custom__' ? (customCat || 'Other') : selEnv;
+
+  const entry = {
+    id:         editingPwdId || ('p'+Date.now()),
+    systemName,
+    env:        finalCategory,
+    client:     document.getElementById('pwdClient').value.trim(),
+    username:   document.getElementById('pwdUsername').value.trim(),
+    password:   xorEncrypt(rawPwd),
+    url:        document.getElementById('pwdUrl').value.trim(),
+    notes:      document.getElementById('pwdNotes').value.trim(),
+    updatedAt:  new Date().toLocaleDateString('en-GB')
+  };
+
+  if (editingPwdId) {
+    const idx = passwords.findIndex(p=>p.id===editingPwdId);
+    if (idx>=0) passwords[idx]=entry;
+  } else {
+    passwords.unshift(entry);
+  }
+
+  closePwdModal();
+  saveToSheets();
+  scheduleSave();
+  renderVault();
+  showToast(editingPwdId?'✅ System updated!':'✅ System added to vault!');
+}
+
+function deletePwd(id) {
+  if (!isAdmin) { showToast('⛔ Admin only','error'); return; }
+  const p = passwords.find(p=>p.id===id);
+  if (!confirm(`Delete "${p?.systemName}" from vault?`)) return;
+  passwords = passwords.filter(p=>p.id!==id);
+  saveToSheets();
+  scheduleSave();
+  renderVault();
+  showToast('🗑 Deleted from vault.');
+}
+
+// ── Search ───────────────────────────────────────────────────────────────
+function onSearchInput() {
+  const val = document.getElementById('searchInput').value;
+  document.getElementById('searchClear').style.display = val ? 'block' : 'none';
+  render();
+}
+
+function clearSearch() {
+  document.getElementById('searchInput').value = '';
+  document.getElementById('searchClear').style.display = 'none';
+  render();
+}
+
+// ── Init ─────────────────────────────────────────────────────────────────
+document.getElementById('dateBadge').textContent = new Date().toLocaleDateString('en-US',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
+document.getElementById('taskName').addEventListener('keypress',e=>{ if(e.key==='Enter') addTask(); });
+document.getElementById('pinInput').addEventListener('keypress',e=>{ if(e.key==='Enter') submitPin(); });
+updateFormSlider(0);
+// Check if already logged in this session
+if (sessionStorage.getItem('tt_admin') === '1') {
+  isAdmin = true;
+  SECRET_KEY = sessionStorage.getItem('tt_sk') || '';
+  applyMode();
+  loadFromSheets();
+} else {
+  loadFromSheets().then(()=>{ showPinModal(); });
+}
+</script>
+</body>
+</html>
